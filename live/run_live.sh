@@ -1,29 +1,63 @@
 #!/bin/zsh
-# usage: ./run_live.sh <none|justtype|rekey|unfumble> [n_episodes] [minMs] [maxMs] [resume_from]
-# Runs the typing harness with exactly one tool active, then scores it.
+# usage: ./run_live.sh check
+#        ./run_live.sh <none|before|after|rekey> [episodes] [resume_from]
+# Types episodes into the TypeBench window with exactly one tool active, then scores them.
+# Build first with ./bench_build.sh. Results: ../results/live2/<tool>.jsonl
+# While it runs, don't touch the keyboard or mouse. Esc stops it; so does losing the focus.
 set -e
 cd "$(dirname $0)"
-TOOL=$1; N=${2:-100}; MIN=${3:-40}; MAX=${4:-90}; FROM=${5:-0}
-OUT=$PWD/../results/live; mkdir -p $OUT
-APP=$PWD/build/JustType.app
-quit_all() {
-  pkill -f "MacOS/JustType tool" 2>/dev/null || true
-  osascript -e 'quit app "Rekey"' 2>/dev/null || true
-  osascript -e 'quit app "Unfumble"' 2>/dev/null || true
-  sleep 2
+TOOL=${1:-check}; N=${2:-20}; FROM=${3:-0}
+B=$PWD/build/bench; OUT=$PWD/../results/live2; AGENT=gui/$(id -u)/local.justtype
+PLIST=~/Library/LaunchAgents/local.justtype.plist
+STATUS=~/Library/Application\ Support/JustType/status.txt
+PY=${PY:-$(git rev-parse --path-format=absolute --git-common-dir)/../.venv/bin/python}
+running() { pgrep -f "/JustType.app/Contents/MacOS/JustType" >/dev/null }
+
+BAD=0
+need() { if eval $2 >/dev/null 2>&1; then echo "  ok    $1"; else echo "  FIX   $1"; BAD=1; fi }
+echo "checks:"
+need "test builds exist (./bench_build.sh)" '[[ -x $B/TypeBench.app/Contents/MacOS/JustType && -d $B/after && -d $B/before ]]'
+need "scoring works ($PY)" '$PY -c "import torch"'
+need "no password field / secure entry is holding the keyboard" '! ioreg -l -w 0 | grep -q "\"kCGSSessionSecureInputPID\""'
+need "Karabiner-Elements is quit (suspect in the November crashes; KARABINER=ok skips this)" '[[ $KARABINER == ok ]] || ! pgrep -x Karabiner-Core-Service'
+need "running on power" 'pmset -g batt | grep -q "AC Power"'
+[[ $TOOL != rekey ]] || need "Rekey is installed" '[[ -d /Applications/Rekey.app ]]'
+[[ $BAD == 0 ]] || { echo "not starting"; exit 1; }
+[[ $TOOL != check ]] || { echo "all good"; exit 0; }
+[[ $TOOL == (none|before|after|rekey) ]] || { echo "unknown tool $TOOL"; exit 1; }
+
+WAS_RUNNING=0; launchctl print $AGENT >/dev/null 2>&1 && WAS_RUNNING=1
+stop_tools() {
+  pkill -TERM -f "/JustType.app/Contents/MacOS/JustType" 2>/dev/null || true
+  [[ ! -d /Applications/Rekey.app ]] || osascript -e 'quit app "Rekey"' 2>/dev/null || true
+  for i in {1..20}; do running || return 0; sleep 0.25; done
+  echo "JustType did not quit"; return 1
 }
-if ioreg -l -w 0 | grep -q '"SecureInput"'; then echo "Secure input is ON somewhere (password field / Terminal secure entry); turn it off first"; exit 1; fi
-quit_all
-trap quit_all EXIT INT TERM   # never leave a tool running, even if the harness fails
+finish() {   # whatever happens, end with the installed JustType as it was
+  trap - EXIT INT TERM
+  pkill -TERM -f "/TypeBench.app/Contents/MacOS/JustType" 2>/dev/null || true
+  stop_tools || true
+  [[ $WAS_RUNNING == 0 ]] || launchctl bootstrap gui/$(id -u) $PLIST || echo "restart JustType yourself: launchctl bootstrap gui/$(id -u) $PLIST"
+}
+trap finish EXIT; trap 'exit 130' INT TERM
+[[ $WAS_RUNNING == 0 ]] || launchctl bootout $AGENT
+stop_tools
+
 case $TOOL in
-  none) ;;
-  justtype) ($APP/Contents/MacOS/JustType tool $OUT/justtype_tool.log ${TE:-0.8} ${TM:-0.995} ${NMIN:-4} &); sleep 3 ;;
+  before|after)
+    open -n $B/$TOOL/JustType.app
+    for i in {1..40}; do
+      PID=$(pgrep -f "$B/$TOOL/JustType.app/Contents/MacOS/JustType" || true)
+      [[ -n $PID ]] && grep -q "tap=true .*enabled=true .*pid=$PID " $STATUS && break
+      [[ $i -lt 40 ]] || { echo "JustType ($TOOL) did not get its keyboard tap: $(cat $STATUS)"; exit 1; }
+      sleep 0.25
+    done ;;
   rekey) open -a Rekey; sleep 6 ;;
-  unfumble) open -a Unfumble; sleep 6 ;;
-  *) echo "unknown tool"; exit 1 ;;
 esac
-[[ $FROM == 0 ]] && rm -f $OUT/$TOOL.jsonl $OUT/$TOOL.jsonl.log
-$APP/Contents/MacOS/JustType bench $PWD/Resources/episodes.jsonl $OUT/$TOOL.jsonl $TOOL $MIN $MAX $N $FROM || echo "harness exited with error"
-quit_all
-cat $OUT/$TOOL.jsonl.log
-cd ../bench && ../.venv/bin/python live_score.py $OUT/$TOOL.jsonl
+
+mkdir -p $OUT
+[[ $FROM != 0 ]] || rm -f $OUT/$TOOL.jsonl $OUT/$TOOL.jsonl.log
+echo "$(date) tool=$TOOL n=$N from=$FROM karabiner=$(pgrep -x Karabiner-Core-Service >/dev/null && echo on || echo off)" >> $OUT/runs.log; sync
+open -n -W $B/TypeBench.app --args bench $PWD/Resources/episodes.jsonl $OUT/$TOOL.jsonl $TOOL 40 90 $N $FROM
+tail -1 $OUT/$TOOL.jsonl.log
+(cd ../bench && $PY live_score.py $OUT/$TOOL.jsonl)

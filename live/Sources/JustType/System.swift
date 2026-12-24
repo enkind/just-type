@@ -101,10 +101,10 @@ enum Inject {
     }
 }
 
-func log(_ s: String, to path: String?) {
+func log(_ s: String, to path: String?, sync: Bool = false) {
     guard let path else { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); return }
     let line = (s + "\n").data(using: .utf8)!
-    if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(line); h.closeFile() }
+    if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(line); if sync { h.synchronizeFile() }; h.closeFile() }
     else { FileManager.default.createFile(atPath: path, contents: line) }
 }
 

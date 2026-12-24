@@ -10,6 +10,7 @@ final class Bench: NSObject, NSApplicationDelegate {
     let minMs: Double, maxMs: Double
     var window: NSWindow!, textView: NSTextView!
     var abort = false
+    var focusLost = false   // main thread only: another app or window got (some of) this episode's keys
     let hidSrc = CGEventSource(stateID: .hidSystemState)
 
     init(episodes: [[String: Any]], outPath: String, label: String, minMs: Double, maxMs: Double) {
@@ -44,8 +45,14 @@ final class Bench: NSObject, NSApplicationDelegate {
             if e.keyCode == 53 { self?.abort = true; return nil }
             return e
         }
+        // queue nil: runs right where AppKit posts it (the main thread), not some time later
+        for (name, object) in [(NSApplication.didResignActiveNotification, NSApp as Any), (NSWindow.didResignKeyNotification, window as Any)] {
+            NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in self?.focusLost = true }
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { self.runAll() }
     }
+
+    var focused: Bool { NSApp.isActive && window.isKeyWindow }   // main thread only
 
     func ms(_ x: Double) { usleep(useconds_t(x * 1000)) }
 
@@ -81,28 +88,34 @@ final class Bench: NSObject, NSApplicationDelegate {
 
     func runAll() {
         log("bench start label=\(label) n=\(episodes.count)", to: outPath + ".log")
+        var lostInARow = 0
         for ep in episodes {
             if abort { break }
+            if lostInARow >= 3 { log("focus lost 3 times in a row, stopping", to: outPath + ".log"); break }
+            // on disk before typing starts, so after a crash we know exactly where it was
+            log("episode \(ep["id"]!) start \(Date())", to: outPath + ".log", sync: true)
             guard ensureFront() else { log("lost focus, stopping", to: outPath + ".log"); break }
-            DispatchQueue.main.sync { textView.string = "" }
+            DispatchQueue.main.sync { textView.string = ""; focusLost = !focused }
             let keys = ep["keys"] as! [Int]
             let sel = ep["user_sel"] as! [String: Int]
             Layout.select(ep["init"] as! Int)
             ms(400)
             let t0 = Date()
             for (i, k) in keys.enumerated() {
-                if abort { break }
+                // never type into whatever app took the focus
+                if abort || DispatchQueue.main.sync(execute: { focusLost }) { break }
                 if let L = sel[String(i)] { Layout.select(L); ms(60) }
                 type(k)
                 ms(Double.random(in: minMs...maxMs))
             }
-            type(94)          // trailing space = word boundary for the last word
+            if !abort && !DispatchQueue.main.sync(execute: { focusLost }) { type(94) }  // trailing space = word boundary for the last word
             ms(900)           // let tools finish their corrections
-            let final = DispatchQueue.main.sync { textView.string }
+            let (final, lost) = DispatchQueue.main.sync { (textView.string, focusLost || !focused) }
             let rec: [String: Any] = ["id": ep["id"]!, "tool": label, "final": final,
-                                      "seconds": Date().timeIntervalSince(t0), "aborted": abort]
+                                      "seconds": Date().timeIntervalSince(t0), "aborted": abort, "focus_lost": lost]
             let d = try! JSONSerialization.data(withJSONObject: rec)
-            log(String(data: d, encoding: .utf8)!, to: outPath)
+            log(String(data: d, encoding: .utf8)!, to: outPath, sync: true)
+            lostInARow = lost ? lostInARow + 1 : 0
         }
         log("bench done", to: outPath + ".log")
         DispatchQueue.main.async { NSApp.terminate(nil) }
