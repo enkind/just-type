@@ -28,12 +28,26 @@ struct Settings: Codable {
 /// switches are queued onto the main queue and run, in order, right after the callback
 /// returns. The current layout is a cached value kept fresh by TIS change notifications.
 final class OSSink: Sink {
-    private(set) var cached: Int = Layout._current()
+    private(set) var cached: Int? = Layout._current()      // nil: a layout we don't know
+    private(set) var pairEnabled = Layout.pairEnabled()
+    var onChange: ((_ usableChanged: Bool) -> Void)?
+
+    /// The engine may only see keys while this is true: a known layout is on and both are enabled.
+    var usable: Bool { cached != nil && pairEnabled }
 
     init() {
-        DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
-            object: nil, queue: .main) { [weak self] _ in self?.cached = Layout._current() }
+        for name in [kTISNotifySelectedKeyboardInputSourceChanged, kTISNotifyEnabledKeyboardInputSourcesChanged] {
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(name! as String), object: nil, queue: .main) { [weak self] _ in self?.refresh() }
+        }
+    }
+
+    /// main thread, never from the event-tap callback
+    func refresh() {
+        let before = (usable, pairEnabled)
+        cached = Layout._current()
+        pairEnabled = Layout.pairEnabled()
+        if (usable, pairEnabled) != before { onChange?(usable != before.0) }
     }
 
     private func later(_ f: @escaping () -> Void) { DispatchQueue.main.async(execute: f) }
@@ -47,11 +61,11 @@ final class OSSink: Sink {
     func repost(vk: UInt16, flags: CGEventFlags) -> Int { later { Inject.key(vk, flags: flags) }; return 1 }
     func select(_ L: Int) {
         later { [weak self] in
-            if Layout._current() != L { TISSelectInputSource(Layout.sources[L]) }
-            self?.cached = L
+            guard let self, self.cached != nil else { return }   // the user just moved to an unsupported layout: leave it
+            if Layout._select(L) { self.cached = L } else { self.refresh() }
         }
     }
-    func current() -> Int { cached }
+    func current() -> Int { cached ?? EN }   // only asked while `usable`
 }
 
 /// Menu-bar app: status item + event tap.
@@ -69,6 +83,11 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         super.init()
         engine = Engine(det: Detector(model, cfg: cfg), sink: sink)
         engine.onFix = { [weak self] orig, ins in self?.logFix(orig, ins) }
+        // moving to or from an unsupported layout ends whatever the engine was in the middle of
+        sink.onChange = { [weak self] usableChanged in
+            if usableChanged { self?.engine.reset() }
+            self?.writeStatus(); self?.refreshIcon()
+        }
         engine.onTrip = { [weak self] in DispatchQueue.main.async { self?.writeStatus(); self?.refreshIcon() } }
     }
 
@@ -91,11 +110,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let app, let id = app.bundleIdentifier, id != selfID else { return }
         frontID = id
         frontName = app.localizedName ?? id
+        sink.refresh()   // macOS can switch the layout per app, and its notification may come later
         engine?.reset()
         refreshIcon()
     }
 
-    var activeHere: Bool { settings.enabled && tap != nil && !(frontID.map { settings.ignored[$0] != nil } ?? false) }
+    var activeHere: Bool { settings.enabled && tap != nil && sink.usable && !(frontID.map { settings.ignored[$0] != nil } ?? false) }
 
     func refreshIcon() {
         guard let b = item?.button else { return }
@@ -105,6 +125,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : (engine?.tripped ?? false) ? "JustType paused itself for a minute (too many corrections)"
             : tap == nil ? "JustType needs Accessibility permission"
             : !settings.enabled ? "JustType is paused"
+            : !sink.pairEnabled ? "JustType needs the U.S. (or ABC) and Bulgarian keyboard layouts"
+            : !sink.usable ? "JustType doesn't support this keyboard layout"
             : activeHere ? "JustType is on" : "JustType ignores \(frontName ?? "this app")"
     }
 
@@ -116,6 +138,12 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         } else if tap == nil {
             menu.addItem(withTitle: "Needs Accessibility permission…", action: #selector(openPrivacy), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+        }
+        if !sink.usable {
+            menu.addItem(withTitle: sink.pairEnabled ? "This keyboard layout isn't supported"
+                                                     : "Add the U.S. (or ABC) and Bulgarian layouts…",
+                         action: sink.pairEnabled ? nil : #selector(openKeyboard), keyEquivalent: "").target = self
             menu.addItem(.separator())
         }
         let on = menu.addItem(withTitle: settings.enabled ? "On" : "Paused", action: #selector(toggleEnabled), keyEquivalent: "")
@@ -160,6 +188,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func showLog() { NSWorkspace.shared.open(Self.logURL) }
     @objc func openPrivacy() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+    @objc func openKeyboard() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
     }
     @objc func quit() { stopTap(); NSApp.terminate(nil) }
     @objc func resume() { suspended = false; timeouts = []; startTap() }
@@ -237,7 +268,7 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// plain status file so problems can be diagnosed without guessing
     func writeStatus() {
-        let s = "tap=\(tap != nil) accessibility=\(AXIsProcessTrusted()) enabled=\(settings.enabled) suspended=\(suspended) breaker=\(engine?.tripped ?? false) ignored=\(settings.ignored.values.sorted()) pid=\(getpid()) at=\(Date())\n"
+        let s = "tap=\(tap != nil) accessibility=\(AXIsProcessTrusted()) enabled=\(settings.enabled) layout_ok=\(sink.usable) suspended=\(suspended) breaker=\(engine?.tripped ?? false) ignored=\(settings.ignored.values.sorted()) pid=\(getpid()) at=\(Date())\n"
         DispatchQueue.global(qos: .utility).async {
             try? FileManager.default.createDirectory(at: Settings.dir, withIntermediateDirectories: true)
             try? s.write(to: Settings.dir.appendingPathComponent("status.txt"), atomically: true, encoding: .utf8)

@@ -2,7 +2,13 @@ import AppKit
 import Carbon
 import CoreGraphics
 
-let LAYOUT_IDS = ["com.apple.keylayout.US", "com.apple.keylayout.Bulgarian"]
+/// Input sources that type exactly what the model's key map says, by layout, preferred first.
+/// The English ones are identical on all 94 key outputs; anything else (Bulgarian Phonetic,
+/// German, British, New Zealand with its macron key, ...) types other characters, so JustType must stay out of its way.
+let LAYOUT_IDS = [
+    ["US", "ABC", "USExtended", "Australian", "Canadian"].map { "com.apple.keylayout." + $0 },
+    ["com.apple.keylayout.Bulgarian"],
+]
 /// Events we inject carry a tag: a JustType prefix + our pid. Our own tag counts as an
 /// acknowledgement; another JustType instance's tag is passed through untouched.
 let TAG_PREFIX: Int64 = 0x4A55_5354 << 32
@@ -10,26 +16,53 @@ let MAGIC: Int64 = TAG_PREFIX | Int64(getpid())
 func isJustTypeTag(_ v: Int64) -> Bool { v & ~0xFFFF_FFFF == TAG_PREFIX }
 
 enum Layout {
-    static var sources: [TISInputSource] = {
-        LAYOUT_IDS.map { id in
-            let f = [kTISPropertyInputSourceID as String: id] as CFDictionary
-            return (TISCreateInputSourceList(f, true).takeRetainedValue() as! [TISInputSource])[0]
-        }
-    }()
+    /// EN, BG, or nil for a layout JustType doesn't know.
+    static func classify(_ id: String) -> Int? { LAYOUT_IDS.firstIndex { $0.contains(id) } }
+
+    /// The enabled input source to switch to for layout `L`: the one used last, else the first
+    /// known one. nil when none is enabled (macOS can't select a source that isn't).
+    static func pick(_ L: Int, enabled: Set<String>, last: String?) -> String? {
+        if let last, enabled.contains(last), classify(last) == L { return last }
+        return LAYOUT_IDS[L].first { enabled.contains($0) }
+    }
+
+    private static var last: [String?] = [nil, nil]
 
     static func onMain<T>(_ f: () -> T) -> T { Thread.isMainThread ? f() : DispatchQueue.main.sync(execute: f) }
 
-    static func current() -> Int { onMain { _current() } }
-
-    static func _current() -> Int {
-        let src = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
-        let id = Unmanaged<CFString>.fromOpaque(TISGetInputSourceProperty(src, kTISPropertyInputSourceID)).takeUnretainedValue() as String
-        return id == LAYOUT_IDS[BG] ? BG : EN
+    private static func id(_ s: TISInputSource) -> String? {
+        TISGetInputSourceProperty(s, kTISPropertyInputSourceID).map {
+            Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String
+        }
     }
 
-    static func select(_ L: Int) {
-        onMain { if _current() != L { TISSelectInputSource(sources[L]) } }
+    private static func enabledSources() -> [String: TISInputSource] {
+        let list = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+        return Dictionary(list.compactMap { s in id(s).map { ($0, s) } }, uniquingKeysWith: { a, _ in a })
     }
+
+    static func _current() -> Int? {
+        guard let id = id(TISCopyCurrentKeyboardInputSource().takeRetainedValue()), let L = classify(id) else { return nil }
+        last[L] = id
+        return L
+    }
+
+    /// both layouts are enabled in System Settings, so a fix can switch either way
+    static func pairEnabled() -> Bool {
+        let e = Set(enabledSources().keys)
+        return [EN, BG].allSatisfy { pick($0, enabled: e, last: nil) != nil }
+    }
+
+    /// main thread only; false when the switch didn't happen
+    @discardableResult
+    static func _select(_ L: Int) -> Bool {
+        if _current() == L { return true }
+        let e = enabledSources()
+        guard let id = pick(L, enabled: Set(e.keys), last: last[L]), let s = e[id] else { return false }
+        return TISSelectInputSource(s) == noErr
+    }
+
+    static func select(_ L: Int) { onMain { _ = _select(L) } }
 }
 
 enum Inject {
