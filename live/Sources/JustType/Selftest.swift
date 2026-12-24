@@ -200,3 +200,93 @@ func emoticonTest(model: ModelFiles, cfg: Config) -> String {
     }
     return "emoticons:\n   " + out.joined(separator: "\n   ")
 }
+
+/// The model's memory of earlier text must not leak past Return or a long pause: a Bulgarian
+/// sentence followed by "Мисля, че Джоан gg " (both typed right) used to end in "жж".
+func memoryTest(model: ModelFiles, cfg: Config) -> String {
+    let keys = Keys(model)
+    let before = "Изтичането на отпадъчни води от колектора към дерето е преустановено"
+    enum Step {
+        case text(String, Int), press(UInt16, CGEventFlags), wait(TimeInterval), select(Int)
+        case spaceThen(UInt16, CGEventFlags)   // a space, and a key that gets in before our corrections
+    }
+
+    func run(_ steps: [Step], start: Int = BG, cfg: Config = cfg, gap: TimeInterval = 0.07) -> (text: String, p: Float) {
+        let fake = FakeOS(keys: keys)
+        let engine = Engine(det: Detector(model, cfg: cfg), sink: fake)
+        var clock = Date(timeIntervalSince1970: 0)
+        engine.now = { clock }
+        fake.actual = start
+        func send(_ vk: UInt16, _ flags: CGEventFlags, then next: FakeOS.Ev? = nil) {
+            clock += gap
+            fake.queue.append(.user(vk: vk, flags: flags, sel: nil))
+            var next = next
+            while !fake.queue.isEmpty {
+                defer { if let e = next { fake.queue.insert(e, at: 0); next = nil } }
+                switch fake.queue.removeFirst() {
+                case let .user(vk, flags, _):
+                    guard engine.handle(vk: vk, flags: flags) == .pass else { break }
+                    if vk == 36 || vk == 76 { fake.buf.append("\n") }
+                    else if let k = keys.id(vk: vk, shift: flags.contains(.maskShift)) { fake.buf.append(contentsOf: keys.render[fake.actual][k]) }
+                case .back: engine.ourEventSeen(); if !fake.buf.isEmpty { fake.buf.removeLast() }
+                case let .text(t): engine.ourEventSeen(); fake.buf.append(contentsOf: t)
+                case .repost: engine.ourEventSeen(); fake.buf.append("\n")
+                }
+            }
+        }
+        for step in steps {
+            switch step {
+            case let .text(s, L):   // the keys that give `s` on layout L; the active layout is up to the caller
+                for ch in s {
+                    let id = (0...keys.spaceId).first { keys.render[L][$0] == String(ch) }!
+                    send(id == keys.spaceId ? 49 : Keys.codesByKey[id / 2], id != keys.spaceId && id % 2 == 1 ? .maskShift : [])
+                }
+            case let .press(vk, flags): send(vk, flags)
+            case let .wait(s): clock += s
+            case let .select(L): fake.actual = L
+            case let .spaceThen(vk, flags): send(49, [], then: .user(vk: vk, flags: flags, sel: nil))
+            }
+        }
+        return (String(fake.buf), engine.det.lastP)
+    }
+
+    var out: [String] = []
+    func check(_ name: String, _ ok: Bool, _ got: String = "") { out.append("\(ok ? "OK  " : "FAIL") \(name)" + (ok ? "" : " got «\(got)»")) }
+
+    // P(Bulgarian) after a line typed with some history must equal the same line typed fresh
+    let line = Step.text("Мисля, че Джоан ", BG)
+    let fresh = run([line]).p
+    let kept = run([.text(before + " ", BG), line]).p
+    check("without a break the earlier text still counts", kept != fresh)
+    for (name, steps) in [
+        ("Return", [Step.press(36, [])]), ("keypad Enter", [.press(76, [])]), ("⇧Return", [.press(36, .maskShift)]),
+        ("⌘Return", [.press(36, .maskCommand)]), ("31 s pause", [.text(" ", BG), .wait(31)]),
+        ("31 s pause before the space", [.wait(31), .text(" ", BG)]), ("31 s pause before ⌃Space", [.wait(31), .press(49, .maskControl)]),
+        ("end of sentence .", [.text(". ", BG)]), ("end of sentence ?\")", [.text("?\") ", BG)]),
+    ] {
+        check("\(name) clears the memory", run([.text(before, BG)] + steps + [line]).p == fresh)
+    }
+    check("a 5 s pause keeps the memory", run([.text(before + " ", BG), .wait(5), line]).p == kept)
+    check("a pause mid-word keeps the word's context",
+          run([.text(before + " Мис", BG), .wait(31), .text("ля,", BG)]).p == run([.text(before + " Мисля,", BG)]).p)
+    // the bug itself: "gg" typed right, on the US layout (with the thresholds from back then)
+    // after text that leans the model hard enough; the odd ".:" keeps it from ending a sentence
+    let old = Config(te: 0.8, teShort: 0.8, tm: 0.995, nmin: 4)
+    let long = Step.text("Тя харчи повечето си пари за дрехи: Целта на включването на държавните горски стопанства е да се спре спекулата.:", BG)
+    let gg: [Step] = [line, .select(EN), .text("gg ", EN)]
+    let leaked = run([long, .text(" ", BG)] + gg, cfg: old).text, cleared = run([long, .press(36, [])] + gg, cfg: old).text
+    check("without a break the old bug is still reproduced (gg -> жж)", leaked.hasSuffix("жж "), leaked)
+    check("after Return gg stays gg", cleared.hasSuffix("gg "), cleared)
+    let strict = run([long, .text(" ", BG)] + gg).text
+    check("with today's thresholds gg stays gg even without a break", strict.hasSuffix("gg "), strict)
+    // Return pressed while our corrections are still in flight must not overtake them (a
+    // 4-letter word is fixed at the space, so the Return can slip in right after it)
+    for (name, flags) in [("Return", CGEventFlags()), ("⌘Return", .maskCommand)] {
+        let r = run([.text("също", BG), .spaceThen(36, flags)], start: EN).text
+        check("fix, \(name), in order", r == "също \n", r.replacingOccurrences(of: "\n", with: "⏎"))
+    }
+    // the circuit breaker opening mid-burst may stop correcting, but never eats keys
+    let burst = run((0..<14).flatMap { _ in [Step.select(EN), .text("също ", BG)] }, start: EN, gap: 0.002).text
+    check("breaker never drops keys", burst.count == 14 * 5, burst)
+    return "memory:\n   " + out.joined(separator: "\n   ")
+}

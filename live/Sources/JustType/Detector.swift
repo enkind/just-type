@@ -34,9 +34,10 @@ final class Keys {
 }
 
 struct Config: Codable {
-    var te: Float = 0.8       // fire at word end when P(wrong) >= te
+    var te: Float = 0.9       // fire at word end when P(wrong) >= te ...
+    var teShort: Float = 0.95 // ... or >= teShort for words of 1-2 layout-dependent keys ("gg")
     var tm: Float = 0.995     // fire mid-word when P(wrong) >= tm ...
-    var nmin: Int = 4         // ... and at least nmin layout-dependent keys typed
+    var nmin: Int = 5         // ... and at least nmin layout-dependent keys typed
 }
 
 enum Action {
@@ -59,7 +60,14 @@ final class Detector {
 
     init(_ m: ModelFiles, cfg: Config) { gru = KeyGRU(m); keys = Keys(m); self.cfg = cfg }
 
-    func reset() { gru.reset(); breakToken() }
+    /// Forget everything, including the model's memory of earlier text. That memory leans the
+    /// next words towards the language typed so far: after a few Bulgarian sentences it is enough
+    /// to turn a correct "gg" into "жж".
+    func reset() { gru.reset(); stale = false; breakToken() }
+    /// The next word starts with a fresh memory (sentence ended, or the user paused). The word
+    /// being typed keeps its context.
+    func forgetAfterWord() { stale = true }
+    private var stale = false
     func breakToken() { tokKeys = []; tokLays = []; fired = false; overflow = false }
     /// user undid the last fix: the current token (if the fix was mid-word) is back in `prev`
     func undo(prev: Int, boundary: Bool) {
@@ -97,26 +105,39 @@ final class Detector {
     }
 
     /// Return/Enter ends the token too (":D" right before sending a chat message).
-    /// Returns the fix to apply before the Return goes through, if any; the token ends either way.
+    /// Returns the fix to apply before the Return goes through, if any; either way the token ends
+    /// and the next line starts fresh.
     func lineEnd(active: Int) -> (delete: Int, insert: String, original: String)? {
-        defer { breakToken() }
+        defer { reset() }
         guard let f = emoticonFix(active: active) else { return nil }
         return (f.orig.count, f.ins, f.orig)
     }
 
+    /// (Not asked for overflowed tokens: only their first keys are kept.)
+    /// The just-finished word ends a sentence, read in the layout the model believes in. (Same
+    /// rule as sentence_end in bench/model.py.)
+    private func endsSentence(_ p: Float) -> Bool {
+        let t = keys.text(tokKeys, p >= 0.5 ? BG : EN)
+        guard let c = t.last(where: { !"\"')".contains($0) }) else { return false }
+        return ".!?".contains(c)
+    }
+
     func key(_ id: Int, active: Int) -> Action {
+        if stale && tokKeys.isEmpty { reset() }
         let p = gru.step(id)
         lastP = p
         let pw = active == EN ? p : 1 - p
         if id == keys.spaceId {
+            if !overflow && endsSentence(p) { forgetAfterWord() }
             defer { breakToken() }
             if let f = emoticonFix(active: active) {
                 return .fix(delete: f.orig.count, insert: f.ins + " ", original: f.orig + " ", layout: active, boundary: true)
             }
-            if tokKeys.isEmpty || fired || overflow || pw < cfg.te { return .pass }
+            if tokKeys.isEmpty || fired || overflow { return .pass }
+            let n = tokKeys.filter { !keys.neutral[$0] }.count
+            if n == 0 || pw < (n <= 2 ? cfg.teShort : cfg.te) { return .pass }
             // an emoticon typed right (":D" on the US layout) is never "fixed" into the other layout
             if Detector.isEmoticon(keys.text(tokKeys, tokLays)) { return .pass }
-            if !tokKeys.contains(where: { !keys.neutral[$0] }) { return .pass }
             let orig = keys.text(tokKeys, tokLays)
             return .fix(delete: orig.count, insert: keys.text(tokKeys, 1 - active) + " ", original: orig + " ",
                         layout: 1 - active, boundary: true)

@@ -137,29 +137,57 @@ def load(path="model.pt", dev="cpu"):
     return m
 
 
+def sentence_end(keys, p):
+    """The word `keys` ends a sentence, read in the layout the model believes in (p = P(BG) after
+    its space). Same rule as Detector.endsSentence in the app."""
+    return core.render_one(keys, BG if p >= 0.5 else EN).rstrip("\"')").endswith((".", "!", "?"))
+
+
+def predict(model, eps, bs=512, dev="cpu", sentences=True):
+    """P(BG) per key for each episode (keys are tool-independent). Like the app, the model's memory
+    is cleared after each sentence; sentences=False runs it straight through."""
+    out = _predict(model, [ep.keys for ep in eps], bs, dev)
+    todo = [(i, 0) for i in range(len(eps))] if sentences else []  # (episode, start of its last segment)
+    while todo:
+        again = []
+        for i, start in todo:
+            keys, s = eps[i].keys, start
+            for j in range(start, len(keys)):
+                if keys[j] != core.SPACE_ID:
+                    continue
+                if j > s and j + 1 < len(keys) and sentence_end(keys[s:j], out[i][j]):
+                    again.append((i, j + 1))
+                    break
+                s = j + 1
+        for (i, start), p in zip(again, _predict(model, [eps[i].keys[start:] for i, start in again], bs, dev)):
+            out[i][start:] = p
+        todo = again
+    return out
+
+
 @torch.no_grad()
-def predict(model, eps, bs=512, dev="cpu"):
-    """P(BG) per key for each episode (keys are tool-independent, so one pass suffices)."""
-    K = np.array([k for ep in eps for k in ep.keys], np.uint8)
+def _predict(model, seqs, bs, dev):
+    K = np.array([k for s in seqs for k in s], np.uint8)
     L = np.zeros_like(K)
-    O = np.cumsum([0] + [len(ep.keys) for ep in eps])
-    out = [None] * len(eps)
-    order = sorted(range(len(eps)), key=lambda i: len(eps[i].keys))
+    O = np.cumsum([0] + [len(s) for s in seqs])
+    out = [None] * len(seqs)
+    order = sorted(range(len(seqs)), key=lambda i: len(seqs[i]))
     for c in range(0, len(order), bs):
         b = order[c:c + bs]
         x, _, _ = _pad(K, L, O, b)
         p = torch.sigmoid(model(x.to(dev))[0]).cpu().numpy()
         for r, i in enumerate(b):
-            out[i] = p[r, : len(eps[i].keys)]
+            out[i] = p[r, : len(seqs[i])].copy()
     return out
 
 
 class ModelTool(Tool):
-    def __init__(self, probs, theta_end=0.5, theta_mid=0.95, nmin=3, name=None, veto=None, veto_theta=0.999, strict=False):
+    def __init__(self, probs, theta_end=0.5, theta_mid=0.95, nmin=3, name=None, veto=None, veto_theta=0.999, strict=False, theta_short=None):
         self.probs = probs  # dict id(ep) -> array
         self.strict = strict
         self.veto, self.vt = veto, veto_theta  # DictBaseline used to veto: typed word valid -> need vt
         self.te, self.tm, self.nmin = theta_end, theta_mid, nmin
+        self.ts = theta_end if theta_short is None else theta_short  # words of 1-2 layout-dependent keys
         self.name = name or f"model(te={theta_end},tm={theta_mid},n={nmin})"
 
     def start(self, ep):
@@ -168,8 +196,9 @@ class ModelTool(Tool):
     def on_key(self, i, key, active, tok_keys, tok_lays, boundary):
         pb = float(self.p[min(i, len(self.p) - 1)])
         pw = pb if active == EN else 1 - pb
+        n = sum(1 for k in tok_keys if not core.NEUTRAL[k])
         if boundary:
-            if pw < self.te:
+            if n == 0 or pw < (self.ts if n <= 2 else self.te):  # n == 0: nothing to convert
                 return False
             if self.veto is not None:
                 import baselines
@@ -182,7 +211,6 @@ class ModelTool(Tool):
                         if not self.veto.valid(c, 1 - active):
                             return False
             return True
-        n = sum(1 for k in tok_keys if not core.NEUTRAL[k])
         return n >= self.nmin and pw >= self.tm
 
 

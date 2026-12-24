@@ -23,6 +23,10 @@ final class Engine {
     var now: () -> Date = Date.init
     var onFix: ((String, String) -> Void)?   // (original, inserted) for the optional log
 
+    /// after this long without a key, the next word starts with a fresh model memory
+    static let idleReset: TimeInterval = 30
+    private var lastKeyAt = Date.distantPast
+
     private var target: Int?
     private var landed = false   // our layout switch has visibly taken effect
     private var softUntil = Date.distantPast, hardUntil = Date.distantPast
@@ -98,6 +102,10 @@ final class Engine {
 
     func handle(vk: UInt16, flags: CGEventFlags) -> Verdict {
         if tripped && target == nil { return .pass }
+        let t = now()
+        if t.timeIntervalSince(lastKeyAt) > Engine.idleReset { det.forgetAfterWord() }
+        lastKeyAt = t
+        let isReturn = vk == 36 || vk == 76  // return / keypad enter
         let undoable = lastFix
         lastFix = nil
         let cmd = flags.contains(.maskCommand), ctl = flags.contains(.maskControl), opt = flags.contains(.maskAlternate)
@@ -112,7 +120,10 @@ final class Engine {
                 onFix?("undo", f.orig)
                 return .swallow
             }
-            det.breakToken()
+            guard isReturn else { det.breakToken(); return .pass }
+            // ⌘Return sends in many apps: it must not overtake a correction still in flight
+            det.reset()
+            if inTakeover { pending += injected(sink.repost(vk: vk, flags: flags)); return .swallow }
             return .pass
         }
         let takeover = inTakeover
@@ -122,7 +133,7 @@ final class Engine {
             return .pass
         }
         let active = takeover ? (target ?? sink.current()) : sink.current()
-        if (vk == 36 || vk == 76) && !tripped, let f = det.lineEnd(active: active) {  // return / keypad enter
+        if isReturn && !tripped, let f = det.lineEnd(active: active) {
             // fix first, then send the Return after it, so the message goes out corrected
             noteFix()
             pending += injected(sink.backspaces(f.delete))
@@ -133,18 +144,21 @@ final class Engine {
             return .swallow
         }
         guard let id = det.keys.id(vk: vk, shift: flags.contains(.maskShift)) else {
-            det.breakToken()  // return, tab, arrows, ...
+            if isReturn { det.reset() } else { det.breakToken() }  // tab, arrows, ...
             if takeover { pending += injected(sink.repost(vk: vk, flags: flags)); return .swallow }
+            return .pass
+        }
+        func letThrough() -> Verdict {
+            if takeover { pending += injected(sink.text(det.keys.render[active][id])); return .swallow }
             return .pass
         }
         switch det.key(id, active: active) {
         case .pass:
-            if takeover { pending += injected(sink.text(det.keys.render[active][id])); return .swallow }
-            return .pass
+            return letThrough()
         case let .fix(del, ins, orig, layout, boundary):
             if tripped {  // breaker open: never correct, just let the key through
                 det.breakToken()
-                return takeover ? .swallow : .pass
+                return letThrough()
             }
             noteFix()
             pending += injected(sink.backspaces(del))

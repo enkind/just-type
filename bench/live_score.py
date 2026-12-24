@@ -20,11 +20,15 @@ def score(path):
     for rec in map(json.loads, open(path, encoding="utf-8")):
         if rec.get("aborted"):
             continue
+        if rec.get("focus_lost"):  # some keys went elsewhere: says nothing about the tool
+            c["focus_lost"] += 1
+            continue
         e = EPS[rec["id"]]
         want = e["text"].split(" ")
         base = base_text(e).split(" ")
         got = rec["final"].rstrip(" ").split(" ")
         c["episodes"] += 1
+        c["added"] += max(0, len(got) - len(want))  # stray words, e.g. a late fix landing in the next episode
         c["exact"] += rec["final"].rstrip(" ") == e["text"]
         # align got with want (tools may in rare cases add/remove spaces)
         sm = difflib.SequenceMatcher(a=want, b=got, autojunk=False)
@@ -41,9 +45,9 @@ def score(path):
                 c["fixed" if i in ok else "missed"] += 1
             elif i not in ok:
                 c["broken"] += 1
-    return {"episodes": c["episodes"], "exact": c["exact"] / max(1, c["episodes"]),
+    return {"episodes": c["episodes"], "focus_lost": c["focus_lost"], "exact": c["exact"] / max(1, c["episodes"]),
             "wrong_tokens": c["wrong"], "miss_rate": c["missed"] / max(1, c["wrong"]),
-            "correct_tokens": c["correct"], "broken_per_1k": 1000 * c["broken"] / max(1, c["correct"])}
+            "correct_tokens": c["correct"], "broken": c["broken"], "added_tokens": c["added"], "broken_per_1k": 1000 * c["broken"] / max(1, c["correct"])}
 
 
 if __name__ == "__main__":
@@ -51,7 +55,7 @@ if __name__ == "__main__":
         print(Path(p).stem, score(p))
 
 
-def expected_justtype(te=0.8, tm=0.995, nmin=4, model_path="model.pt"):
+def expected_justtype(te=0.9, ts=0.95, tm=0.995, nmin=5, model_path="model.pt"):
     """What the offline simulator predicts JustType will type live (false fixes not undone)."""
     import model as M
     m = M.load(model_path)
@@ -59,7 +63,7 @@ def expected_justtype(te=0.8, tm=0.995, nmin=4, model_path="model.pt"):
     eps = {i: core.Episode(e["text"], e["keys"], e["intended"], e["init"],
                            {int(k): v for k, v in e["user_sel"].items()}, []) for i, e in EPS.items()}
     probs = dict(zip(eps, M.predict(m, list(eps.values()))))
-    tool = M.ModelTool({id(ep): probs[i] for i, ep in eps.items()}, te, tm, nmin)
+    tool = M.ModelTool({id(ep): probs[i] for i, ep in eps.items()}, te, tm, nmin, theta_short=ts)
     for i, ep in eps.items():
         out[i] = core.render(ep.keys, core.simulate(ep, tool, undo_false=False).lays)
     return out

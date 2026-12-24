@@ -70,6 +70,7 @@ case "selftest":
     print(safetyTest(model: m, cfg: Config()))
     print(layoutTest(model: m))
     print(emoticonTest(model: m, cfg: Config()))
+    print(memoryTest(model: m, cfg: Config()))
 case "bench":
     var eps = loadEpisodes(args[2])
     if args.count > 7 { eps = Array(eps.prefix(Int(args[7])!)) }

@@ -43,7 +43,7 @@ def export_episodes(n, m):
     clean = [e for e in eps if e not in wrong]
     pick = rng.sample(wrong, int(n * 0.7)) + rng.sample(clean, n - int(n * 0.7))
     rng.shuffle(pick)
-    probs = M.predict(m, pick)
+    probs = M.predict(m, pick, sentences=False)  # for the app's `sim` parity check
     with open(OUT / "episodes.jsonl", "w") as f:
         for k, (e, p) in enumerate(zip(pick, probs)):
             f.write(json.dumps({"id": k, "text": e.text, "keys": e.keys, "intended": e.intended,
