@@ -69,6 +69,10 @@ final class Detector {
     func forgetAfterWord() { stale = true }
     private var stale = false
     func breakToken() { tokKeys = []; tokLays = []; fired = false; overflow = false }
+    /// The word's first key was really typed on layout `L`.
+    func relabelFirstKey(_ L: Int) { if tokKeys.count == 1 && !fired { tokLays[0] = L } }
+    /// The word's first key never got here: leave the rest of it alone, a fix would be partial.
+    func skipWord() { overflow = true }
     /// user undid the last fix: the current token (if the fix was mid-word) is back in `prev`
     func undo(prev: Int, boundary: Bool) {
         if !boundary { tokLays = tokLays.map { _ in prev } }

@@ -285,6 +285,23 @@ func memoryTest(model: ModelFiles, cfg: Config) -> String {
         let r = run([.text("също", BG), .spaceThen(36, flags)], start: EN).text
         check("fix, \(name), in order", r == "също \n", r.replacingOccurrences(of: "\n", with: "⏎"))
     }
+    // a layout change noticed only after the first key: keys on a detector that is told late
+    func late(_ us: String, _ tell: (Detector) -> Void) -> [(ins: String, orig: String)] {
+        let det = Detector(model, cfg: cfg)
+        var fixes: [(String, String)] = [], active = BG
+        for (i, ch) in us.enumerated() {
+            let id = ch == " " ? keys.spaceId : (0..<keys.spaceId).first { keys.render[EN][$0] == String(ch) }!
+            if case let .fix(_, ins, orig, L, _) = det.key(id, active: active) { fixes.append((ins, orig)); active = L }
+            if i == 0 { tell(det); active = EN }
+        }
+        return fixes
+    }
+    let undo = late("icyf ") { $0.relabelFirstKey(EN) }
+    check("missed layout change: fixed, and undo restores what was typed", undo.map(\.ins) == ["също "] && undo.map(\.orig) == ["icyf "], "\(undo)")
+    let smile = late(":D ") { $0.relabelFirstKey(EN) }
+    check("missed layout change: a correct :D stays", smile.isEmpty, "\(smile)")
+    let half = late("cyf icyf ") { $0.skipWord() }
+    check("first key not seen: that word is left alone, the next one is fixed", half.map(\.ins) == ["също "], "\(half)")
     // the circuit breaker opening mid-burst may stop correcting, but never eats keys
     let burst = run((0..<14).flatMap { _ in [Step.select(EN), .text("също ", BG)] }, start: EN, gap: 0.002).text
     check("breaker never drops keys", burst.count == 14 * 5, burst)

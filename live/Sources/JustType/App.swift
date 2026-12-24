@@ -26,11 +26,14 @@ struct Settings: Codable {
 
 /// Real corrections. Nothing here blocks the event-tap callback: injections and layout
 /// switches are queued onto the main queue and run, in order, right after the callback
-/// returns. The current layout is a cached value kept fresh by TIS change notifications.
+/// returns. The current layout is a cached value kept fresh by TIS change notifications and,
+/// because macOS sometimes doesn't deliver those, by a re-read after each keystroke.
 final class OSSink: Sink {
     private(set) var cached: Int? = Layout._current()      // nil: a layout we don't know
     private(set) var pairEnabled = Layout.pairEnabled()
     var onChange: ((_ usableChanged: Bool) -> Void)?
+    /// recheck() found another layout only after a key had been typed on it
+    var onMissedChange: ((_ layout: Int, _ keyWasSeen: Bool) -> Void)?
 
     /// The engine may only see keys while this is true: a known layout is on and both are enabled.
     var usable: Bool { cached != nil && pairEnabled }
@@ -48,6 +51,17 @@ final class OSSink: Sink {
         cached = Layout._current()
         pairEnabled = Layout.pairEnabled()
         if (usable, pairEnabled) != before { onChange?(usable != before.0) }
+    }
+
+    /// Catch a layout change we were never told about: with a stale layout, text typed in the
+    /// wrong one looks right and nothing gets fixed. Runs after the event-tap callback.
+    func recheck() {
+        later { [weak self] in
+            guard let self, Layout._current() != self.cached else { return }
+            let wasUsable = self.usable
+            self.refresh()
+            if self.usable { self.onMissedChange?(self.current(), wasUsable) }
+        }
     }
 
     private func later(_ f: @escaping () -> Void) { DispatchQueue.main.async(execute: f) }
@@ -87,6 +101,9 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sink.onChange = { [weak self] usableChanged in
             if usableChanged { self?.engine.reset() }
             self?.writeStatus(); self?.refreshIcon()
+        }
+        sink.onMissedChange = { [weak self] L, keyWasSeen in
+            if keyWasSeen { self?.engine.det.relabelFirstKey(L) } else { self?.engine.det.skipWord() }
         }
         engine.onTrip = { [weak self] in DispatchQueue.main.async { self?.writeStatus(); self?.refreshIcon() } }
     }
@@ -297,6 +314,8 @@ final class MenuBarApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tag = ev.getIntegerValueField(.eventSourceUserData)
         if tag == MAGIC { engine.ourEventSeen(); return Unmanaged.passUnretained(ev) }
         if isJustTypeTag(tag) { return Unmanaged.passUnretained(ev) }   // another instance's event
+        // not while a fix is landing: its own layout switch is still on its way
+        defer { if engine.settled { sink.recheck() } }
         guard activeHere else { return Unmanaged.passUnretained(ev) }
         let vk = UInt16(ev.getIntegerValueField(.keyboardEventKeycode))
         return engine.handle(vk: vk, flags: ev.flags) == .pass ? Unmanaged.passUnretained(ev) : nil

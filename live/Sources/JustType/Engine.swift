@@ -28,6 +28,7 @@ final class Engine {
     private var lastKeyAt = Date.distantPast
 
     private var target: Int?
+    var settled: Bool { target == nil }   // no correction in progress
     private var landed = false   // our layout switch has visibly taken effect
     private var softUntil = Date.distantPast, hardUntil = Date.distantPast
     private var pending = 0
@@ -120,7 +121,11 @@ final class Engine {
                 onFix?("undo", f.orig)
                 return .swallow
             }
-            guard isReturn else { det.breakToken(); return .pass }
+            guard isReturn else {
+                det.breakToken()
+                _ = inTakeover   // lets a finished correction settle
+                return .pass
+            }
             // ⌘Return sends in many apps: it must not overtake a correction still in flight
             det.reset()
             if inTakeover { pending += injected(sink.repost(vk: vk, flags: flags)); return .swallow }

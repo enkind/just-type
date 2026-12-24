@@ -72,6 +72,11 @@ case "selftest":
     print(emoticonTest(model: m, cfg: Config()))
     print(memoryTest(model: m, cfg: Config()))
 case "bench":
+    // without Accessibility macOS silently drops every key we post
+    if !AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) {
+        log("no Accessibility permission: allow TypeBench in System Settings > Privacy & Security > Accessibility", to: args[3] + ".log")
+        exit(1)
+    }
     var eps = loadEpisodes(args[2])
     if args.count > 7 { eps = Array(eps.prefix(Int(args[7])!)) }
     if args.count > 8 { eps = Array(eps.dropFirst(Int(args[8])!)) }   // resume from episode index

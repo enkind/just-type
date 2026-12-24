@@ -14,13 +14,16 @@ PY=${PY:-$(git rev-parse --path-format=absolute --git-common-dir)/../.venv/bin/p
 running() { pgrep -f "/JustType.app/Contents/MacOS/JustType" >/dev/null }
 
 BAD=0
+skip() { echo "  skip  $1" }
 need() { if eval $2 >/dev/null 2>&1; then echo "  ok    $1"; else echo "  FIX   $1"; BAD=1; fi }
 echo "checks:"
 need "test builds exist (./bench_build.sh)" '[[ -x $B/TypeBench.app/Contents/MacOS/JustType && -d $B/after && -d $B/before ]]'
 need "scoring works ($PY)" '$PY -c "import torch"'
 need "no password field / secure entry is holding the keyboard" '! ioreg -l -w 0 | grep -q "\"kCGSSessionSecureInputPID\""'
-need "Karabiner-Elements is quit (suspect in the November crashes; KARABINER=ok skips this)" '[[ $KARABINER == ok ]] || ! pgrep -x Karabiner-Core-Service'
-need "running on power" 'pmset -g batt | grep -q "AC Power"'
+[[ $KARABINER == ok ]] && skip "Karabiner-Elements check" ||
+need "Karabiner-Elements is quit (suspect in the November crashes; KARABINER=ok skips this)" '! pgrep -x Karabiner-Core-Service'
+[[ $BATTERY == ok ]] && skip "power check" ||
+need "running on power (BATTERY=ok skips this)" 'pmset -g batt | grep -q "AC Power"'
 [[ $TOOL != rekey ]] || need "Rekey is installed" '[[ -d /Applications/Rekey.app ]]'
 [[ $BAD == 0 ]] || { echo "not starting"; exit 1; }
 [[ $TOOL != check ]] || { echo "all good"; exit 0; }
@@ -60,4 +63,5 @@ mkdir -p $OUT
 echo "$(date) tool=$TOOL n=$N from=$FROM karabiner=$(pgrep -x Karabiner-Core-Service >/dev/null && echo on || echo off)" >> $OUT/runs.log; sync
 open -n -W $B/TypeBench.app --args bench $PWD/Resources/episodes.jsonl $OUT/$TOOL.jsonl $TOOL 40 90 $N $FROM
 tail -1 $OUT/$TOOL.jsonl.log
+[[ $(tail -1 $OUT/$TOOL.jsonl.log) == "bench done" ]] || exit 1   # `open` hides the exit code
 (cd ../bench && $PY live_score.py $OUT/$TOOL.jsonl)
