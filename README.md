@@ -10,6 +10,9 @@ Instead of a dictionary lookup, JustType runs a tiny character-level GRU
 on every keystroke. That lets it handle short words, unknown words and
 mixed text, and it often catches the mistake before you finish the word.
 
+Website: <https://justtype-app.vercel.app>. Want another language?
+[Request it there](https://justtype-app.vercel.app/#request).
+
 ## How it compares
 
 Live run on the same 60 typing episodes, keys sent as real keyboard events:
@@ -24,7 +27,9 @@ it sometimes "fixes" when it shouldn't.
 
 ## Install
 
-Requires macOS 13+ and Xcode command-line tools.
+Requires macOS 13+, Xcode command-line tools, and Apple's "Bulgarian" (BDS)
+layout next to "U.S.", "ABC" or another English layout with the same keys.
+On any other layout, such as Bulgarian Phonetic, JustType does nothing.
 
 ```sh
 cd live
@@ -44,6 +49,7 @@ Use the menu to pause it or to ignore the frontmost app.
 - `live/` – the Swift app (`swift build`), model weights in `live/Resources/`
 - `bench/` – Python training and offline benchmark (dict baselines vs the model)
 - `results/` – benchmark output
+- `site/` – the website and its request form (Vercel, `npm test`)
 
 To retrain, put the Leipzig, OpenSubtitles and Tatoeba corpora under
 `data/raw/` (see `bench/data.py`), then `bench/model.py` trains,

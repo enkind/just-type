@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JustType: fixes text typed in the wrong keyboard layout</title>
+  <meta name="description" content="A free, open-source macOS menu-bar app that fixes words typed in the wrong keyboard layout as you type. English (U.S.) and Bulgarian (BDS) for now.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1116" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://justtype-app.vercel.app/">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="JustType">
+  <meta property="og:title" content="JustType: wrong keyboard layout? Just type.">
+  <meta property="og:description" content="A free, open-source macOS menu-bar app that fixes words typed in the wrong keyboard layout as you type. English (U.S.) and Bulgarian (BDS) for now.">
+  <meta property="og:url" content="https://justtype-app.vercel.app/">
+  <meta property="og:image" content="https://justtype-app.vercel.app/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The JustType keycap logo next to the text: icyf becomes също.">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="stylesheet" href="styles.css">
+  <script src="keymap.js" defer></script>
+  <script src="main.js" defer></script>
+  <script src="form.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="JustType, home">
+        <img src="icon.svg" alt="" width="36" height="36">
+        <span>JustType</span>
+      </a>
+      <nav aria-label="Sections">
+        <ul class="nav-list">
+          <li class="nav-optional"><a href="#how">How it works</a></li>
+          <li class="nav-optional"><a href="#compare">Compare</a></li>
+          <li class="nav-optional"><a href="#languages">Languages</a></li>
+          <li class="nav-optional"><a href="#install">Install</a></li>
+          <li><a class="nav-github" href="https://github.com/enkind/just-type">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Free and open source · for macOS</p>
+          <h1 id="hero-title">Wrong keyboard layout? Just&nbsp;type.</h1>
+          <p class="lede">JustType fixes words typed in the wrong keyboard layout, right as you type them. Type <kbd>icyf</kbd> with U.S. on and it becomes <span lang="bg" class="bg-word">също</span>.</p>
+          <p class="hero-note">It speaks English (U.S.) and Bulgarian (BDS) for now. Tell me which language should be next.</p>
+          <div class="actions">
+            <a class="button button-primary" href="#request">Request a language</a>
+            <a class="button button-secondary" href="https://github.com/enkind/just-type">Get it on GitHub</a>
+          </div>
+        </div>
+
+        <figure class="hero-demo">
+          <div class="stage" data-demo aria-hidden="true">
+            <div class="screen">
+              <div class="screen-bar">
+                <span class="layout-pill">Layout: <span data-demo-layout>U.S.</span></span>
+                <span class="fixed-badge is-on" data-demo-badge>Fixed</span>
+              </div>
+              <p class="screen-text"><span class="screen-word is-fixed" data-demo-text data-typed="icyf" data-fixed="също" data-on="us" lang="bg">също</span><span class="caret"></span></p>
+            </div>
+            <div class="demo-keys show-bg" data-demo-keys>
+              <span class="cap"><span class="cap-us">I</span><span class="cap-bg" lang="bg">С</span></span>
+              <span class="cap"><span class="cap-us">C</span><span class="cap-bg" lang="bg">Ъ</span></span>
+              <span class="cap"><span class="cap-us">Y</span><span class="cap-bg" lang="bg">Щ</span></span>
+              <span class="cap"><span class="cap-us">F</span><span class="cap-bg" lang="bg">О</span></span>
+            </div>
+          </div>
+          <figcaption class="demo-caption">
+            <span class="sr-only">Example: you meant the Bulgarian word <span lang="bg">също</span> but the U.S. layout was on, so it came out as icyf. JustType changes it to <span lang="bg">също</span>.</span>
+            <span data-demo-caption aria-hidden="true">You typed <kbd>icyf</kbd> with U.S. on. You meant <span lang="bg">също</span>.</span>
+            <button class="demo-toggle" type="button" data-demo-toggle hidden>Pause animation</button>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="how" class="section" aria-labelledby="how-title">
+      <div class="wrap">
+        <p class="section-kicker">How it works</p>
+        <h2 id="how-title">One key, two alphabets</h2>
+        <p class="section-intro">Every letter key types one thing in English and something else in Bulgarian. On the BDS layout, the <kbd>X</kbd> key types <span lang="bg" class="bg-word">Й</span>. Forget to switch, and the whole word comes out in the wrong alphabet. JustType notices and puts in what you meant.</p>
+
+        <figure class="keyboard-figure">
+          <div class="keyboard" role="img" aria-label="The letter keys of a Mac keyboard. Each key shows its U.S. letter and the Bulgarian BDS letter it types. X types Й, I types С, F types О.">
+          <div class="kb-row kb-row-1">
+            <span class="cap kb-key" data-key="q"><span class="cap-us">Q</span><span class="cap-bg" lang="bg">,</span></span>
+            <span class="cap kb-key" data-key="w"><span class="cap-us">W</span><span class="cap-bg" lang="bg">У</span></span>
+            <span class="cap kb-key" data-key="e"><span class="cap-us">E</span><span class="cap-bg" lang="bg">Е</span></span>
+            <span class="cap kb-key" data-key="r"><span class="cap-us">R</span><span class="cap-bg" lang="bg">И</span></span>
+            <span class="cap kb-key" data-key="t"><span class="cap-us">T</span><span class="cap-bg" lang="bg">Ш</span></span>
+            <span class="cap kb-key" data-key="y"><span class="cap-us">Y</span><span class="cap-bg" lang="bg">Щ</span></span>
+            <span class="cap kb-key" data-key="u"><span class="cap-us">U</span><span class="cap-bg" lang="bg">К</span></span>
+            <span class="cap kb-key" data-key="i"><span class="cap-us">I</span><span class="cap-bg" lang="bg">С</span></span>
+            <span class="cap kb-key" data-key="o"><span class="cap-us">O</span><span class="cap-bg" lang="bg">Д</span></span>
+            <span class="cap kb-key" data-key="p"><span class="cap-us">P</span><span class="cap-bg" lang="bg">З</span></span>
+            <span class="cap kb-key" data-key="["><span class="cap-us">[</span><span class="cap-bg" lang="bg">Ц</span></span>
+            <span class="cap kb-key kb-extra" data-key="]"><span class="cap-us">]</span><span class="cap-bg" lang="bg">;</span></span>
+            <span class="cap kb-key kb-extra" data-key="\"><span class="cap-us">\</span><span class="cap-bg" lang="bg">(</span></span>
+          </div>
+          <div class="kb-row kb-row-2">
+            <span class="cap kb-key" data-key="a"><span class="cap-us">A</span><span class="cap-bg" lang="bg">ь</span></span>
+            <span class="cap kb-key" data-key="s"><span class="cap-us">S</span><span class="cap-bg" lang="bg">Я</span></span>
+            <span class="cap kb-key" data-key="d"><span class="cap-us">D</span><span class="cap-bg" lang="bg">А</span></span>
+            <span class="cap kb-key" data-key="f"><span class="cap-us">F</span><span class="cap-bg" lang="bg">О</span></span>
+            <span class="cap kb-key" data-key="g"><span class="cap-us">G</span><span class="cap-bg" lang="bg">Ж</span></span>
+            <span class="cap kb-key" data-key="h"><span class="cap-us">H</span><span class="cap-bg" lang="bg">Г</span></span>
+            <span class="cap kb-key" data-key="j"><span class="cap-us">J</span><span class="cap-bg" lang="bg">Т</span></span>
+            <span class="cap kb-key" data-key="k"><span class="cap-us">K</span><span class="cap-bg" lang="bg">Н</span></span>
+            <span class="cap kb-key" data-key="l"><span class="cap-us">L</span><span class="cap-bg" lang="bg">В</span></span>
+            <span class="cap kb-key" data-key=";"><span class="cap-us">;</span><span class="cap-bg" lang="bg">М</span></span>
+            <span class="cap kb-key" data-key="&#x27;"><span class="cap-us">&#x27;</span><span class="cap-bg" lang="bg">Ч</span></span>
+          </div>
+          <div class="kb-row kb-row-3">
+            <span class="cap kb-key" data-key="z"><span class="cap-us">Z</span><span class="cap-bg" lang="bg">Ю</span></span>
+            <span class="cap kb-key is-logo" data-key="x"><span class="cap-us">X</span><span class="cap-bg" lang="bg">Й</span></span>
+            <span class="cap kb-key" data-key="c"><span class="cap-us">C</span><span class="cap-bg" lang="bg">Ъ</span></span>
+            <span class="cap kb-key" data-key="v"><span class="cap-us">V</span><span class="cap-bg" lang="bg">Э</span></span>
+            <span class="cap kb-key" data-key="b"><span class="cap-us">B</span><span class="cap-bg" lang="bg">Ф</span></span>
+            <span class="cap kb-key" data-key="n"><span class="cap-us">N</span><span class="cap-bg" lang="bg">Х</span></span>
+            <span class="cap kb-key" data-key="m"><span class="cap-us">M</span><span class="cap-bg" lang="bg">П</span></span>
+            <span class="cap kb-key" data-key=","><span class="cap-us">,</span><span class="cap-bg" lang="bg">Р</span></span>
+            <span class="cap kb-key" data-key="."><span class="cap-us">.</span><span class="cap-bg" lang="bg">Л</span></span>
+            <span class="cap kb-key" data-key="/"><span class="cap-us">/</span><span class="cap-bg" lang="bg">Б</span></span>
+          </div>
+          </div>
+          <figcaption>U.S. letters on top, Bulgarian BDS in orange below. Taken from the key map inside the app.</figcaption>
+        </figure>
+
+        <div class="try" data-try hidden>
+          <label for="try-input">Try it: type a word in either alphabet</label>
+          <input id="try-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" value="icyf" aria-describedby="try-note">
+          <p class="try-out"><span data-try-label>Same keys on Bulgarian BDS:</span> <output for="try-input" data-try-output lang="bg">също</output></p>
+          <p id="try-note" class="hint">This box just swaps letters key by key. The app also has to decide whether a word needs fixing at all.</p>
+        </div>
+
+        <dl class="spec">
+          <div class="spec-row">
+            <dt>A tiny neural network, not a dictionary</dt>
+            <dd>A character-level GRU with 1.4 million parameters looks at every keystroke. That's why it copes with short words, words it has never seen and mixed text, and often catches the mistake before you finish the word.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Stays on your Mac</dt>
+            <dd>Everything runs on the Mac itself. The app has no networking code, so what you type is never sent anywhere. There is a local log of fixes, and it's off by default.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>One permission</dt>
+            <dd>Accessibility. That's the only one it needs.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>You're in charge</dt>
+            <dd>Pause it, or tell it to ignore an app, right from the menu bar.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="compare" class="section section-alt" aria-labelledby="compare-title">
+      <div class="wrap">
+        <p class="section-kicker">The honest numbers</p>
+        <h2 id="compare-title">How it compares</h2>
+        <p class="section-intro">This is our own small test: 60 live typing episodes, run through JustType and through Rekey. It's a small sample, so read it as a hint, not a verdict.</p>
+
+        <div class="table-wrap">
+          <table class="compare">
+            <caption class="sr-only">JustType and Rekey in one live test of 60 typing episodes</caption>
+            <thead>
+              <tr>
+                <th scope="col">Measure</th>
+                <th scope="col">JustType</th>
+                <th scope="col">Rekey</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Wrong-layout words missed <span class="measure-hint">lower is better</span></th>
+                <td class="is-better"><span class="num">5.3%</span><span class="win">Better</span></td>
+                <td><span class="num">18.1%</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Correct words broken, per 1,000 <span class="measure-hint">lower is better</span></th>
+                <td><span class="num">3.8</span></td>
+                <td class="is-better"><span class="num">1.3</span><span class="win">Better</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Episodes exactly right <span class="measure-hint">higher is better</span></th>
+                <td class="is-better"><span class="num">90%</span><span class="win">Better</span></td>
+                <td><span class="num">75%</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="compare-note">Rekey breaks fewer correct words. JustType's known weak spot is English slang and tech terms inside Bulgarian text.</p>
+      </div>
+    </section>
+
+    <section id="languages" class="section" aria-labelledby="languages-title">
+      <div class="wrap languages-grid">
+        <div class="languages-copy">
+          <p class="section-kicker">Languages</p>
+          <h2 id="languages-title">Which language should be next?</h2>
+          <div class="now-supported">
+            <p class="now-label">Works today</p>
+            <p class="layout-pair">
+              <span class="layout-chip">English <span class="chip-sub">U.S.</span></span>
+              <span class="pair-sep" aria-hidden="true">+</span>
+              <span class="layout-chip layout-chip-bg">Bulgarian <span class="chip-sub">BDS</span></span>
+            </p>
+            <p class="hint">Bulgarian Phonetic isn't supported yet.</p>
+          </div>
+          <p>Every language means a new layout to learn, so I'd like to know where people actually need it. Tell me yours.</p>
+          <p class="vote-note">A request is a vote, not a promise. It helps me choose what to work on next.</p>
+        </div>
+
+        <div class="form-card" id="request" tabindex="-1">
+          <h3 class="form-title">Request a language</h3>
+
+          <div class="form-nojs" data-form-nojs>
+            <p>This form needs JavaScript. You can also ask on GitHub: <a href="https://github.com/enkind/just-type/issues">open an issue</a> (it's public and needs a GitHub account).</p>
+          </div>
+
+          <form class="request-form" data-request-form novalidate hidden>
+            <div class="field">
+              <label for="f-language">Language <span class="req">(required)</span></label>
+              <input id="f-language" name="language" type="text" required maxlength="60" autocomplete="off" list="language-suggestions" aria-describedby="f-language-hint f-language-error">
+              <p id="f-language-hint" class="hint">Pick a suggestion or type your own.</p>
+              <p id="f-language-error" class="field-error" aria-live="polite"></p>
+              <datalist id="language-suggestions">
+                <option value="Russian"></option>
+                <option value="Ukrainian"></option>
+                <option value="Greek"></option>
+                <option value="Serbian (Cyrillic)"></option>
+                <option value="Macedonian"></option>
+                <option value="Belarusian"></option>
+                <option value="Hebrew"></option>
+                <option value="Arabic"></option>
+                <option value="Persian"></option>
+                <option value="Armenian"></option>
+                <option value="Georgian"></option>
+                <option value="Kazakh"></option>
+                <option value="Mongolian"></option>
+                <option value="Bulgarian (Phonetic)"></option>
+              </datalist>
+            </div>
+
+            <div class="field">
+              <label for="f-layout">Keyboard layout you use for it <span class="opt">(optional)</span></label>
+              <input id="f-layout" name="layout" type="text" maxlength="80" autocomplete="off" aria-describedby="f-layout-hint">
+              <p id="f-layout-hint" class="hint">For example “Russian - PC” or “phonetic”. Each layout puts the letters on different keys, so the exact one matters.</p>
+            </div>
+
+            <div class="field">
+              <label for="f-other">The other layout you switch from <span class="opt">(optional)</span></label>
+              <input id="f-other" name="other_layout" type="text" maxlength="80" autocomplete="off" value="U.S. English">
+            </div>
+
+            <div class="field">
+              <label for="f-message">Anything else <span class="opt">(optional)</span></label>
+              <textarea id="f-message" name="message" rows="4" maxlength="1000" aria-describedby="f-message-count"></textarea>
+              <p id="f-message-count" class="hint count" data-count>Up to 1,000 characters.</p>
+            </div>
+
+            <div class="field">
+              <label for="f-email">Email <span class="opt">(optional)</span></label>
+              <input id="f-email" name="email" type="email" maxlength="200" autocomplete="email" aria-describedby="f-email-hint f-email-error">
+              <p id="f-email-hint" class="hint">Only if you want to hear when it's ready.</p>
+              <p id="f-email-error" class="field-error" aria-live="polite"></p>
+            </div>
+
+            <div class="hp" aria-hidden="true">
+              <label for="f-botcheck">Leave this empty</label>
+              <input id="f-botcheck" name="botcheck" type="checkbox" tabindex="-1" autocomplete="off">
+            </div>
+
+            <p class="privacy-line">Your request is stored privately on Vercel, where only the developer can read it, and used only for this. Email is optional.</p>
+
+            <button class="button button-primary submit" type="submit" data-submit>Send request</button>
+
+            <div class="form-status" data-form-status tabindex="-1" role="status" aria-live="polite"></div>
+            <div class="form-error" data-form-error aria-live="assertive"></div>
+          </form>
+
+          <div class="form-done" data-form-done aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section section-alt" aria-labelledby="install-title">
+      <div class="wrap install-grid">
+        <div>
+          <p class="section-kicker">Install</p>
+          <h2 id="install-title">Build it from source</h2>
+          <p>There's no download yet. You build JustType on your own Mac with one script.</p>
+          <h3 class="small-heading">You'll need</h3>
+          <ul class="needs">
+            <li>macOS 13 or later</li>
+            <li>Xcode command-line tools</li>
+            <li>Apple's built-in “U.S.” and “Bulgarian” (BDS) input sources. Bulgarian Phonetic isn't supported yet.</li>
+          </ul>
+        </div>
+
+        <div class="install-steps">
+          <div class="warning" role="note" aria-labelledby="warning-title">
+            <p class="warning-title" id="warning-title">Experimental. Use at your own risk.</p>
+            <p>JustType installs a keyboard event tap, which means it sees every key you press. The Mac it was developed on restarted twice during testing, and the cause hasn't been pinned down.</p>
+          </div>
+
+          <h3 class="small-heading">Install</h3>
+          <pre class="code"><code>git clone https://github.com/enkind/just-type.git
+cd just-type/live
+./install.sh</code></pre>
+          <p>macOS will ask for Accessibility access. That's the only permission it needs.</p>
+
+          <h3 class="small-heading">Remove</h3>
+          <p>From the same <code>just-type/live</code> folder:</p>
+          <pre class="code"><code>./uninstall.sh</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p class="footer-brand"><img src="icon.svg" alt="" width="28" height="28"> JustType</p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/enkind/just-type">Source on GitHub</a></li>
+        <li><a href="https://github.com/enkind/just-type/blob/main/LICENSE">MIT license</a></li>
+        <li><a href="https://github.com/enkind/just-type/issues">Issues</a></li>
+      </ul>
+      <p class="footer-privacy">This page sets no cookies, runs no analytics and loads nothing from other sites.</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "justtype-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "test": "node --test test/",
+    "requests": "node scripts/requests.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  }
+}

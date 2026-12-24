@@ -1,0 +1,32 @@
+name: Request a language
+description: Tell us which language and keyboard layout JustType should learn next
+title: "Language request: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the open issues first. If your language is already there, add a 👍 to it instead.
+        This is public, so please don't include your email address.
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: Greek
+    validations:
+      required: true
+  - type: input
+    id: layout
+    attributes:
+      label: Which keyboard layout do you use for it?
+      description: The name shown in System Settings > Keyboard > Input Sources. Each layout puts letters on different keys.
+      placeholder: Russian - PC
+  - type: input
+    id: other-layout
+    attributes:
+      label: Which layout do you switch from?
+      value: U.S. English
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: Examples of what you typed and what you meant are very useful.
