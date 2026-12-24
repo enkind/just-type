@@ -139,3 +139,64 @@ func safetyTest(model: ModelFiles, cfg: Config) -> String {
     }
     return out.joined(separator: "\n")
 }
+
+/// Emoticons typed from US muscle memory on the Bulgarian layout get fixed in place (no layout
+/// switch), at a space or right before Return; correct emoticons are never touched.
+func emoticonTest(model: ModelFiles, cfg: Config) -> String {
+    let keys = Keys(model)
+    // type `us` as the physical US keys; "\n" = Return
+    func run(_ us: String, layout: Int) -> (text: String, layout: Int, returnLast: Bool) {
+        let fake = FakeOS(keys: keys)
+        let engine = Engine(det: Detector(model, cfg: cfg), sink: fake)
+        var clock = Date(timeIntervalSince1970: 0)
+        engine.now = { clock }
+        fake.actual = layout
+        var lastWasReturn = false
+        for ch in us {
+            let s = String(ch)
+            let (vk, shift): (UInt16, Bool)
+            if s == " " { (vk, shift) = (49, false) }
+            else if s == "\n" { (vk, shift) = (36, false) }
+            else {
+                let id = (0..<keys.spaceId).first { keys.render[EN][$0] == s }!
+                (vk, shift) = (Keys.codesByKey[id / 2], id % 2 == 1)
+            }
+            clock += 0.15
+            fake.queue.append(.user(vk: vk, flags: shift ? .maskShift : [], sel: nil))
+            while !fake.queue.isEmpty {
+                let ev = fake.queue.removeFirst()
+                lastWasReturn = false
+                switch ev {
+                case let .user(vk, flags, _):
+                    if engine.handle(vk: vk, flags: flags) == .pass {
+                        if vk == 36 { fake.buf.append("\n"); lastWasReturn = true }
+                        else if let k = keys.id(vk: vk, shift: flags.contains(.maskShift)) { fake.buf.append(contentsOf: keys.render[fake.actual][k]) }
+                    }
+                case .back: engine.ourEventSeen(); if !fake.buf.isEmpty { fake.buf.removeLast() }
+                case let .text(t): engine.ourEventSeen(); fake.buf.append(contentsOf: t)
+                case .repost: engine.ourEventSeen(); fake.buf.append("\n"); lastWasReturn = true
+                }
+            }
+        }
+        return (String(fake.buf), fake.actual, lastWasReturn)
+    }
+    // (typed on US keys, starting layout, expected text, expected layout afterwards)
+    let cases: [(String, Int, String, Int)] = [
+        ("[d[d :D ", BG, "цаца :D ", BG),             // "МА" -> ":D", stay on Bulgarian
+        ("[d[d :DDD ", BG, "цаца :DDD ", BG),
+        ("odkf :) ", BG, "дано :) ", BG),
+        ("of/,e ;) ", BG, "добре ;) ", BG),
+        ("[d[d :D\n", BG, "цаца :D\n", BG),          // before Return: fixed, then Return
+        ("lol :D ", EN, "lol :D ", EN),               // already right: untouched
+        ("lol :D\n", EN, "lol :D\n", EN),
+        ("jd;d ;d ", BG, "тама ма ", BG),             // plain "ма" is a word, not ":d"
+    ]
+    var out: [String] = []
+    for (us, L, want, wantL) in cases {
+        let got = run(us, layout: L)
+        let ok = got.text == want && got.layout == wantL && (!want.hasSuffix("\n") || got.returnLast)
+        out.append("\(ok ? "OK  " : "FAIL") «\(want.replacingOccurrences(of: "\n", with: "⏎"))»"
+                   + (ok ? "" : " got «\(got.text.replacingOccurrences(of: "\n", with: "⏎"))» layout=\(got.layout) returnLast=\(got.returnLast)"))
+    }
+    return "emoticons:\n   " + out.joined(separator: "\n   ")
+}

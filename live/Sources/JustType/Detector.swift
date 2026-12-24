@@ -68,13 +68,54 @@ final class Detector {
 
     func backspace() { if !tokKeys.isEmpty { tokKeys.removeLast(); tokLays.removeLast() } }
 
+    /// Emoticons typed from US muscle memory while the Bulgarian layout is on: ":D" comes out
+    /// as "МА", ":)" as "М№". The model alone can't catch these (2-3 keys, and "ма" is a real
+    /// word), so a whole token that is one of these in US rendering gets fixed in place,
+    /// without switching layout. Repeats count too (":DDD", ":)))"). Left out on purpose:
+    /// ":P" (= "МЗ", a common abbreviation), "^^" (= "==") and "D:" (= "АМ").
+    static let emoticons: Set<String> = [
+        ":)", ":(", ":D", ":p", ":o", ":O", ":/", ":|", ":*", ":3", ":S", ":]", ":'(",
+        ":-)", ":-(", ":-D", ":-P", ":-p", ":-/", ":-*",
+        ";)", ";(", ";D", ";P", ";p", ";-)", ";-D", ";-P",
+        "xD", "XD", "<3", "=)", "=D", "=(", "8)",
+        "^_^", "-_-", "o_O", "O_o", "o_o", "O_O", "T_T", ">_<",
+    ]
+
+    static func isEmoticon(_ s: String) -> Bool {
+        guard let last = s.last else { return false }
+        var t = Substring(s)
+        while t.count > 2, t.last == last, t.dropLast().last == last { t = t.dropLast() }
+        return emoticons.contains(String(t))
+    }
+
+    /// what the current token turns into if it is a mistyped emoticon, else nil
+    private func emoticonFix(active: Int) -> (orig: String, ins: String)? {
+        guard active == BG, !tokKeys.isEmpty, !fired, !overflow else { return nil }
+        let orig = keys.text(tokKeys, tokLays), en = keys.text(tokKeys, EN)
+        guard en != orig, Detector.isEmoticon(en), !Detector.isEmoticon(orig) else { return nil }
+        return (orig, en)
+    }
+
+    /// Return/Enter ends the token too (":D" right before sending a chat message).
+    /// Returns the fix to apply before the Return goes through, if any; the token ends either way.
+    func lineEnd(active: Int) -> (delete: Int, insert: String, original: String)? {
+        defer { breakToken() }
+        guard let f = emoticonFix(active: active) else { return nil }
+        return (f.orig.count, f.ins, f.orig)
+    }
+
     func key(_ id: Int, active: Int) -> Action {
         let p = gru.step(id)
         lastP = p
         let pw = active == EN ? p : 1 - p
         if id == keys.spaceId {
             defer { breakToken() }
+            if let f = emoticonFix(active: active) {
+                return .fix(delete: f.orig.count, insert: f.ins + " ", original: f.orig + " ", layout: active, boundary: true)
+            }
             if tokKeys.isEmpty || fired || overflow || pw < cfg.te { return .pass }
+            // an emoticon typed right (":D" on the US layout) is never "fixed" into the other layout
+            if Detector.isEmoticon(keys.text(tokKeys, tokLays)) { return .pass }
             if !tokKeys.contains(where: { !keys.neutral[$0] }) { return .pass }
             let orig = keys.text(tokKeys, tokLays)
             return .fix(delete: orig.count, insert: keys.text(tokKeys, 1 - active) + " ", original: orig + " ",
@@ -84,7 +125,8 @@ final class Detector {
         let del = keys.text(tokKeys, tokLays).count
         tokKeys.append(id); tokLays.append(active)
         let n = tokKeys.filter { !keys.neutral[$0] }.count
-        if !fired && n >= cfg.nmin && pw >= cfg.tm {
+        if !fired && n >= cfg.nmin && pw >= cfg.tm
+            && !Detector.isEmoticon(keys.text(tokKeys, tokLays)) && emoticonFix(active: active) == nil {
             fired = true
             let ins = keys.text(tokKeys, 1 - active)
             let orig = keys.text(tokKeys, tokLays)

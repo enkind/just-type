@@ -121,12 +121,22 @@ final class Engine {
             if takeover { pending += injected(sink.backspaces(1)); return .swallow }
             return .pass
         }
+        let active = takeover ? (target ?? sink.current()) : sink.current()
+        if (vk == 36 || vk == 76) && !tripped, let f = det.lineEnd(active: active) {  // return / keypad enter
+            // fix first, then send the Return after it, so the message goes out corrected
+            noteFix()
+            pending += injected(sink.backspaces(f.delete))
+            pending += injected(sink.text(f.insert))
+            pending += injected(sink.repost(vk: vk, flags: flags))
+            startTakeover(active)
+            onFix?(f.original, f.insert)
+            return .swallow
+        }
         guard let id = det.keys.id(vk: vk, shift: flags.contains(.maskShift)) else {
             det.breakToken()  // return, tab, arrows, ...
             if takeover { pending += injected(sink.repost(vk: vk, flags: flags)); return .swallow }
             return .pass
         }
-        let active = takeover ? (target ?? sink.current()) : sink.current()
         switch det.key(id, active: active) {
         case .pass:
             if takeover { pending += injected(sink.text(det.keys.render[active][id])); return .swallow }
